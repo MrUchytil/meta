@@ -104,6 +104,20 @@ func (mc *MessageConverter) ToMatrix(
 	if msg.PollID != 0 {
 		return mc.convertPoll(ctx, portal, msg)
 	}
+	// Facebook's own cards (Marketplace scam warning, quick-response buttons)
+	// arrive as ordinary text messages, often from a real person's ID. They
+	// carry an admin-message CTA, so mark them as notices.
+	isSystemCard := msg.AdminMsgCtaId != 0 || msg.AdminMsgCtaType != "" || msg.AdminMsgCtaTitle != ""
+	zerolog.Ctx(ctx).Info().
+		Bool("system_card", isSystemCard).
+		Int64("cta_id", msg.AdminMsgCtaId).
+		Str("cta_type", msg.AdminMsgCtaType).
+		Str("cta_title", msg.AdminMsgCtaTitle).
+		Int64("rendering_type", msg.MessageRenderingType).
+		Bool("has_quick_replies", msg.HasQuickReplies).
+		Int64("quick_reply_type", msg.QuickReplyType).
+		Int("xma", len(msg.XMAAttachments)).
+		Msg("Converting Meta message")
 	// Display the thumbs-up sticker as a simple emoji message,
 	// which is the same way that it is displayed for encrypted
 	// chats, to be consistent between the two types of chats.
@@ -177,7 +191,7 @@ func (mc *MessageConverter) ToMatrix(
 			MentionTypes:   msg.MentionTypes,
 		}).Parse()
 		content := mc.MetaToMatrixText(ctx, msg.Text, mentions)
-		if msg.IsAdminMessage {
+		if msg.IsAdminMessage || isSystemCard {
 			content.MsgType = event.MsgNotice
 		}
 		if len(urlPreviews) > 0 {
@@ -193,6 +207,9 @@ func (mc *MessageConverter) ToMatrix(
 			}
 		}
 		extra := make(map[string]any)
+		if isSystemCard {
+			extra["com.rectory.system_card"] = true
+		}
 		if hasRelationSnippet {
 			extra["com.beeper.relation_snippet"] = msg.ReplySnippet
 			// This is extremely hacky
